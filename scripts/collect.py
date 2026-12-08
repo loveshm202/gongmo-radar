@@ -19,13 +19,13 @@ UA = "Mozilla/5.0 (compatible; gongmo-radar/1.0)"
 KST = dt.timezone(dt.timedelta(hours=9))
 
 
-def fetch(url, data=None, tries=3):
+def fetch(url, data=None, tries=3, timeout=40):
     body = urllib.parse.urlencode(data).encode() if data else None
     last = None
     for i in range(tries):
         try:
             req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read().decode("utf-8", "replace")
         except Exception as e:  # 네트워크 오류는 잠깐 쉬고 다시 시도
             last = e
@@ -327,11 +327,12 @@ def collect_artconnect():
 # 상세 페이지는 공고마다 한 번만 읽고 details.json 에 저장해 둔다.
 # 한 번 실행에 새로 읽는 수를 DETAIL_BUDGET 으로 묶어, 처음 채울 때도 원 사이트에 부담을 덜 준다.
 DETAIL_BUDGET = 450
+DETAIL_SECONDS = 9 * 60  # 상세 페이지 읽기에 쓰는 최대 시간. 넘으면 남은 공고는 다음 실행으로 미룬다
 DETAIL_RESTALE = 14  # 이 날수가 지나면 다시 읽는다 (파일이 바뀌는 공고 대비)
 
 
 def detail_culture(url):
-    s = fetch(url)
+    s = fetch(url, tries=1, timeout=15)
     files = [{"n": clean(n), "u": "https://www.culture.go.kr" + html.unescape(h)}
              for h, n in re.findall(r'class="uploaded__file" href="([^"]+)">(.*?)</a>', s, re.S)]
     # '신청사이트'는 원 기관 공고 페이지일 때도, NCAS 같은 접수 사이트 첫 화면일 때도 있다
@@ -340,7 +341,7 @@ def detail_culture(url):
 
 
 def detail_bizinfo(url):
-    s = fetch(url)
+    s = fetch(url, tries=1, timeout=15)
     # 기업마당 파일 주소에는 시간이 지나면 막히는 토큰이 붙어 있어 이름만 저장하고, 상세 페이지로 연결한다
     names = re.findall(r"fileBlank\('[^']*'\s*\+\s*'/'\s*\+\s*'[^']*',\s*'([^']+)'\)", s)
     files = [{"n": clean(n), "u": None} for n in dict.fromkeys(names)]
@@ -349,7 +350,7 @@ def detail_bizinfo(url):
 
 
 def detail_egbiz(url):
-    s = fetch(url)
+    s = fetch(url, tries=1, timeout=15)
     files = [{"n": re.sub(r"\s*\[[\d.,]+\s*[KMG]?B\]\s*$", "", clean(n)),
               "u": "https://www.egbiz.or.kr" + html.unescape(h)}
              for h, n in re.findall(r'<a href="(/component/file/ND_fileDownload\.do\?[^"]+)"[^>]*>(.*?)</a>', s, re.S)]
@@ -366,19 +367,20 @@ def add_details(items, cache_path, today):
     except Exception:
         cache = {}
     fresh, read, failed = {}, 0, 0
+    start = time.monotonic()
     for it in items:
         fn = DETAIL_FN.get(it["src"])
         if not fn:
             continue
         hit = cache.get(it["url"])
         stale = hit and (dt.date.fromisoformat(today) - dt.date.fromisoformat(hit["at"])).days > DETAIL_RESTALE
-        if (not hit or stale) and read < DETAIL_BUDGET:
+        if (not hit or stale) and read < DETAIL_BUDGET and time.monotonic() - start < DETAIL_SECONDS:
             try:
                 hit = {**fn(it["url"]), "at": today}
                 read += 1
             except Exception:
                 failed += 1
-            time.sleep(0.4)
+            time.sleep(0.3)
         if hit:
             fresh[it["url"]] = hit
             if hit.get("files"):
@@ -390,7 +392,8 @@ def add_details(items, cache_path, today):
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(fresh, f, ensure_ascii=False, separators=(",", ":"))
     waiting = sum(1 for it in items if it["src"] in DETAIL_FN and it["url"] not in fresh)
-    return f"새로 읽음 {read}, 실패 {failed}, 다음 차례 {waiting}"
+    took = int(time.monotonic() - start)
+    return f"새로 읽음 {read}, 실패 {failed}, 다음 차례 {waiting}, {took}초"
 
 
 def main(path):
