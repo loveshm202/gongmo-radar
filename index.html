@@ -85,6 +85,16 @@ ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .title a:hover{text-decoration:underline;text-decoration-thickness:2px;text-decoration-color:var(--gold);text-underline-offset:3px}
 .info{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 14px}
 .info .per{color:var(--ink);font-weight:600}
+/* 공고문 파일·원문 링크 */
+.docs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.doc{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;font-size:12.5px;line-height:1.3;padding:4px 9px 4px 5px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);text-decoration:none}
+.doc:hover{border-color:var(--sky);color:var(--sky)}
+.doc .ext{flex:none;font-size:10px;font-weight:800;letter-spacing:.04em;padding:2px 5px;border-radius:4px;background:var(--sky-soft);color:var(--sky)}
+.doc .ext.pdf{background:var(--stamp-soft);color:var(--stamp)}
+.doc .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.doc.link{padding-left:9px;background:var(--surface);font-weight:600;color:var(--sky);border-color:var(--sky-soft)}
+.doc.more{padding-left:9px;color:var(--muted)}
+mark{background:var(--gold-soft);color:inherit;border-radius:2px;padding:0 1px}
 .star{background:none;border:0;cursor:pointer;font-size:22px;line-height:1;color:#C5C9D8;padding:2px 4px}
 .star[aria-pressed="true"]{color:var(--gold)}
 .empty{padding:44px 16px;text-align:center;color:var(--muted);border:1.5px dashed var(--line);border-radius:14px;background:var(--surface)}
@@ -121,7 +131,7 @@ footer{border-top:1px solid var(--line);margin-top:36px;padding-top:18px;font-si
 
 <nav class="panel" aria-label="공고 찾기">
   <div class="wrap">
-    <div class="search"><input id="q" type="search" placeholder="사업명이나 기관으로 찾기 (예: 레지던시, 안산, 판로)" aria-label="공고 검색"></div>
+    <div class="search"><input id="q" type="search" placeholder="사업명·기관·공고문 파일명으로 찾기 (예: 입주작가 공고문, 안산 hwp)" aria-label="공고 검색"></div>
     <div class="row" id="regions" aria-label="지역"></div>
     <div class="row" id="cats" aria-label="분야"></div>
     <div class="tabs">
@@ -130,6 +140,7 @@ footer{border-top:1px solid var(--line);margin-top:36px;padding-top:18px;font-si
         <button class="tab" id="tab-fav" role="tab" aria-selected="false">관심 공고</button>
       </div>
       <div class="toggles">
+        <label class="toggle"><input type="checkbox" id="docsOnly"> 공고문 있는 것만</label>
         <label class="toggle"><input type="checkbox" id="hideRental" checked> 대관 공고 숨기기</label>
         <label class="toggle"><input type="checkbox" id="showClosed"> 마감 공고 보기</label>
       </div>
@@ -145,6 +156,7 @@ footer{border-top:1px solid var(--line);margin-top:36px;padding-top:18px;font-si
   <footer>
     <p>출처: 문화포털 문화지원사업, 경기기업비서, 기업마당. 기업마당의 기술·수출·인력 분야 공고는 소상공인·문화·관광 관련일 때만 모아요. 해외 공모는 On the Move와 ArtConnect에서 모으고, 국적이나 거주지를 제한한 공고는 뺐어요. 매일 9시, 12시, 15시, 18시에 새로 모아요.</p>
     <p>신청 전에 원문 공고에서 자격과 기간을 꼭 확인하세요. '상시'는 원문에 마감일 없이 상시 접수, 선착순, 예산 소진 시까지라고 적힌 공고예요. '확인'은 원문 기간이 "세부사업별 상이"처럼 날짜가 아니거나, 날짜가 잘못 적혀 있어 원문을 봐야 하는 공고예요.</p>
+    <p>공고마다 공고문 파일(PDF·HWP)과 원문·신청 사이트 링크를 붙였어요. 검색창은 공고문 파일명까지 찾고, 낱말을 띄어 쓰면 모두 들어간 공고만 보여줘요. 기업마당 파일은 내려받기 주소가 금방 바뀌어서 기업마당 상세 페이지로 연결돼요.</p>
   </footer>
 </main>
 
@@ -184,7 +196,7 @@ function bizCat(t,field){
 
 const REGIONS=[["전체",null],["경기",["경기"]],["서울",["서울"]],["인천",["인천"]],["강원",["강원"]],["충청",["충북","충남","대전","세종"]],["전라",["전북","전남","광주"]],["경상",["경북","경남","대구","부산","울산"]],["제주",["제주"]],["전국",["전국"]],["유럽",["유럽"]],["일본",["일본"]],["미국",["미국"]]];
 const CATS=["전체","해외","문화예술","인문·출판","관광","소상공인","금융","기업·판로","체육"];
-const state={q:"",reg:"전체",cat:"전체",fav:false,closed:false,hideRental:true,limit:60};
+const state={q:"",reg:"전체",cat:"전체",fav:false,closed:false,hideRental:true,docsOnly:false,limit:60};
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let favs=new Set(store.get("gr-favs3",[]));
 let DATA=[];
@@ -227,16 +239,38 @@ function chips(el,arr,key,label){
     b.setAttribute("aria-pressed",state[key]===name);b.onclick=()=>{state[key]=name;state.limit=60;chips(el,arr,key,label);render()};el.appendChild(b)});
 }
 function filtered(){
-  const q=state.q.trim().toLowerCase();const grp=(REGIONS.find(r=>r[0]===state.reg)||[])[1];
+  const q=state.q.trim().toLowerCase();const terms=q.split(/\s+/).filter(Boolean);const grp=(REGIONS.find(r=>r[0]===state.reg)||[])[1];
   return DATA.filter(d=>{
     if(state.fav&&!favs.has(d.id))return false;
     if(grp&&!grp.includes(d.reg))return false;
     if(state.cat!=="전체"&&d.cat!==state.cat)return false;
     if(!state.closed&&isClosed(d))return false;
     if(state.hideRental&&d.rental&&!q.includes("대관"))return false;
-    if(q&&!(d.t+" "+d.org+" "+d.reg+" "+d.cat+" "+(d.tgt||"")+" "+(d.nation||"")+" "+(d.type||"")).toLowerCase().includes(q))return false;
+    if(terms.length){const hay=d._hay||(d._hay=[d.t,d.org,d.reg,d.cat,d.tgt,d.nation,d.type,d.kw,d.src,
+      ...(d.files||[]).map(f=>f.n),d.files&&d.files.length?"공고문 첨부":"",d.orig||"",d.apply||""].filter(Boolean).join(" ").toLowerCase());
+      if(!terms.every(w=>hay.includes(w)))return false}
+    if(state.docsOnly&&!(d.files&&d.files.length))return false;
     return true}).sort((a,b)=>{const ca=isClosed(a),cb=isClosed(b);if(ca!==cb)return ca?1:-1;
       const ea=a.e?parse(a.e):null,eb=b.e?parse(b.e):null;if(!ea&&!eb)return 0;if(!ea)return 1;if(!eb)return -1;return ca?eb-ea:ea-eb});
+}
+// 공고문 파일과 원문·신청 링크. 파일명에 '공고'가 들어간 것을 앞에 둔다.
+function docs(d){
+  const terms=state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const files=[...(d.files||[])].sort((a,b)=>(/공고/.test(b.n)?1:0)-(/공고/.test(a.n)?1:0));
+  const hit=f=>terms.some(w=>f.n.toLowerCase().includes(w));
+  const shown=files.filter((f,i)=>i<3||hit(f));
+  const out=shown.map(f=>{const ext=((f.n.match(/\.(\w{2,5})$/)||[])[1]||"파일").toUpperCase();
+    const href=f.u||d.url;const tip=f.u?"공고문 내려받기":"기업마당 상세 페이지에서 내려받기";
+    return `<a class="doc" href="${esc(href)}" target="_blank" rel="noopener" title="${tip}: ${esc(f.n)}"><span class="ext ${ext==="PDF"?"pdf":""}">${esc(ext.replace("HWPX","HWP"))}</span><span class="nm">${mark(f.n.replace(/\.\w{2,5}$/,""),terms)}</span></a>`});
+  if(files.length>shown.length)out.push(`<a class="doc more" href="${esc(d.url)}" target="_blank" rel="noopener">첨부 ${files.length-shown.length}개 더</a>`);
+  if(d.orig)out.push(`<a class="doc link" href="${esc(d.orig)}" target="_blank" rel="noopener">원문 공고 ↗</a>`);
+  if(d.apply)out.push(`<a class="doc link" href="${esc(d.apply)}" target="_blank" rel="noopener">${d.cat==="해외"?"주최 측 안내 ↗":"신청 사이트 ↗"}</a>`);
+  return out.length?`<div class="docs">${out.join("")}</div>`:"";
+}
+function mark(text,terms){
+  let h=esc(text);
+  terms.forEach(w=>{if(w.length<2)return;const re=new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"gi");h=h.replace(re,m=>`<mark>${m}</mark>`)});
+  return h;
 }
 function render(){
   const rows=filtered();const list=document.getElementById("list");
@@ -251,6 +285,7 @@ function render(){
         <div class="meta"><span class="tag c-${d.cat}">${d.cat}</span><span class="tag reg">${esc(d.nation||d.reg)}</span>${d.type?`<span class="tag reg">${esc(d.type.split("/")[0])}</span>`:""}</div>
         <h2 class="title"><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.t)}</a></h2>
         <div class="info"><span>${esc(d.org)}</span><span class="per">${per}</span>${d.tgt?`<span>${d.cat==="해외"?"":"대상 "}${esc(d.tgt)}</span>`:""}<span>출처 ${esc(d.src)}</span></div>
+        ${docs(d)}
       </div>
       <button class="star" data-id="${d.id}" aria-pressed="${on}" aria-label="관심 공고 ${on?"해제":"추가"}">${on?"★":"☆"}</button>
     </li>`}).join("");
@@ -283,6 +318,7 @@ function build(items){
 document.getElementById("list").addEventListener("click",e=>{const b=e.target.closest(".star");if(!b)return;const id=b.dataset.id;favs.has(id)?favs.delete(id):favs.add(id);store.set("gr-favs3",[...favs]);render()});
 document.getElementById("q").addEventListener("input",e=>{state.q=e.target.value;state.limit=60;render()});
 document.getElementById("showClosed").addEventListener("change",e=>{state.closed=e.target.checked;render()});
+document.getElementById("docsOnly").addEventListener("change",e=>{state.docsOnly=e.target.checked;state.limit=60;render()});
 document.getElementById("hideRental").addEventListener("change",e=>{state.hideRental=e.target.checked;render()});
 document.getElementById("more").addEventListener("click",()=>{state.limit+=60;render()});
 function setTab(f){state.fav=f;document.getElementById("tab-all").setAttribute("aria-selected",!f);document.getElementById("tab-fav").setAttribute("aria-selected",f);render()}

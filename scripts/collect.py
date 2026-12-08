@@ -8,6 +8,7 @@ data.json 으로 저장한다. 표준 라이브러리만 쓴다.
 import datetime as dt
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -322,6 +323,76 @@ def collect_artconnect():
     return out
 
 
+# ---------- 공고문 파일·원문 링크 (상세 페이지) ----------
+# 상세 페이지는 공고마다 한 번만 읽고 details.json 에 저장해 둔다.
+# 한 번 실행에 새로 읽는 수를 DETAIL_BUDGET 으로 묶어, 처음 채울 때도 원 사이트에 부담을 덜 준다.
+DETAIL_BUDGET = 450
+DETAIL_RESTALE = 14  # 이 날수가 지나면 다시 읽는다 (파일이 바뀌는 공고 대비)
+
+
+def detail_culture(url):
+    s = fetch(url)
+    files = [{"n": clean(n), "u": "https://www.culture.go.kr" + html.unescape(h)}
+             for h, n in re.findall(r'class="uploaded__file" href="([^"]+)">(.*?)</a>', s, re.S)]
+    # '신청사이트'는 원 기관 공고 페이지일 때도, NCAS 같은 접수 사이트 첫 화면일 때도 있다
+    site = re.search(r'<a href="(https?://[^"]+)"[^>]*class="go-new">\s*신청사이트', s)
+    return {"files": files, "apply": html.unescape(site.group(1)) if site else None}
+
+
+def detail_bizinfo(url):
+    s = fetch(url)
+    # 기업마당 파일 주소에는 시간이 지나면 막히는 토큰이 붙어 있어 이름만 저장하고, 상세 페이지로 연결한다
+    names = re.findall(r"fileBlank\('[^']*'\s*\+\s*'/'\s*\+\s*'[^']*',\s*'([^']+)'\)", s)
+    files = [{"n": clean(n), "u": None} for n in dict.fromkeys(names)]
+    orig = re.search(r'<a href="(https?://[^"]+)"[^>]*id="barogagi"', s)
+    return {"files": files, "orig": html.unescape(orig.group(1)) if orig else None}
+
+
+def detail_egbiz(url):
+    s = fetch(url)
+    files = [{"n": re.sub(r"\s*\[[\d.,]+\s*[KMG]?B\]\s*$", "", clean(n)),
+              "u": "https://www.egbiz.or.kr" + html.unescape(h)}
+             for h, n in re.findall(r'<a href="(/component/file/ND_fileDownload\.do\?[^"]+)"[^>]*>(.*?)</a>', s, re.S)]
+    kw = re.search(r"검색키워드</div>\s*<div class=\"conSec__con__desc\">(.*?)</div>", s, re.S)
+    return {"files": files, "orig": None, "kw": clean(kw.group(1)).replace(" / ", " ") if kw else ""}
+
+
+DETAIL_FN = {"문화포털": detail_culture, "기업마당": detail_bizinfo, "경기기업비서": detail_egbiz}
+
+
+def add_details(items, cache_path, today):
+    try:
+        cache = json.load(open(cache_path, encoding="utf-8"))
+    except Exception:
+        cache = {}
+    fresh, read, failed = {}, 0, 0
+    for it in items:
+        fn = DETAIL_FN.get(it["src"])
+        if not fn:
+            continue
+        hit = cache.get(it["url"])
+        stale = hit and (dt.date.fromisoformat(today) - dt.date.fromisoformat(hit["at"])).days > DETAIL_RESTALE
+        if (not hit or stale) and read < DETAIL_BUDGET:
+            try:
+                hit = {**fn(it["url"]), "at": today}
+                read += 1
+            except Exception:
+                failed += 1
+            time.sleep(0.4)
+        if hit:
+            fresh[it["url"]] = hit
+            if hit.get("files"):
+                it["files"] = hit["files"]
+            for k in ("orig", "apply", "kw"):
+                if hit.get(k) and not it.get(k):
+                    it[k] = hit[k]
+    # 이제 목록에 없는 공고는 저장소에서 지운다
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(fresh, f, ensure_ascii=False, separators=(",", ":"))
+    waiting = sum(1 for it in items if it["src"] in DETAIL_FN and it["url"] not in fresh)
+    return f"새로 읽음 {read}, 실패 {failed}, 다음 차례 {waiting}"
+
+
 def main(path):
     now = dt.datetime.now(KST)
     data, notes = [], {}
@@ -345,6 +416,12 @@ def main(path):
             data.extend(keep)
         except Exception:
             pass
+    cache_path = os.path.join(os.path.dirname(os.path.abspath(path)), "details.json")
+    try:
+        notes["공고문"] = add_details(data, cache_path, now.strftime("%Y-%m-%d"))
+    except Exception as e:  # 공고문 링크를 못 붙여도 목록은 저장
+        notes["공고문"] = f"실패: {e.__class__.__name__}"
+        print(f"[공고문] 실패: {e}", file=sys.stderr)
     doc = {"updated": now.strftime("%Y-%m-%d %H:%M"), "sources": notes, "items": data}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
