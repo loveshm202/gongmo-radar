@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 UA = "Mozilla/5.0 (compatible; gongmo-radar/1.0)"
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -326,7 +327,8 @@ def collect_artconnect():
 # ---------- 공고문 파일·원문 링크 (상세 페이지) ----------
 # 상세 페이지는 공고마다 한 번만 읽고 details.json 에 저장해 둔다.
 # 한 번 실행에 새로 읽는 수를 DETAIL_BUDGET 으로 묶어, 처음 채울 때도 원 사이트에 부담을 덜 준다.
-DETAIL_BUDGET = 450
+DETAIL_BUDGET = 700
+DETAIL_WORKERS = 4
 DETAIL_SECONDS = 9 * 60  # 상세 페이지 읽기에 쓰는 최대 시간. 넘으면 남은 공고는 다음 실행으로 미룬다
 DETAIL_RESTALE = 14  # 이 날수가 지나면 다시 읽는다 (파일이 바뀌는 공고 대비)
 
@@ -366,28 +368,48 @@ def add_details(items, cache_path, today):
         cache = json.load(open(cache_path, encoding="utf-8"))
     except Exception:
         cache = {}
-    fresh, read, failed = {}, 0, 0
     start = time.monotonic()
-    for it in items:
-        fn = DETAIL_FN.get(it["src"])
-        if not fn:
-            continue
-        hit = cache.get(it["url"])
-        stale = hit and (dt.date.fromisoformat(today) - dt.date.fromisoformat(hit["at"])).days > DETAIL_RESTALE
-        if (not hit or stale) and read < DETAIL_BUDGET and time.monotonic() - start < DETAIL_SECONDS:
-            try:
-                hit = {**fn(it["url"]), "at": today}
-                read += 1
-            except Exception:
-                failed += 1
+    day = dt.date.fromisoformat(today)
+
+    def stale(hit):
+        return (day - dt.date.fromisoformat(hit["at"])).days > DETAIL_RESTALE
+
+    # 새로 읽을 공고 (같은 주소는 한 번만)
+    todo = list(dict.fromkeys(it["url"] for it in items if it["src"] in DETAIL_FN
+                              and (it["url"] not in cache or stale(cache[it["url"]]))))[:DETAIL_BUDGET]
+    src_of = {it["url"]: it["src"] for it in items}
+
+    def work(url):
+        # 원 사이트에 몰리지 않게 동시에 DETAIL_WORKERS 개까지만, 시간 한도가 지나면 건너뛴다
+        if time.monotonic() - start > DETAIL_SECONDS:
+            return url, None, False
+        try:
+            hit = {**DETAIL_FN[src_of[url]](url), "at": today}
             time.sleep(0.3)
-        if hit:
-            fresh[it["url"]] = hit
-            if hit.get("files"):
-                it["files"] = hit["files"]
-            for k in ("orig", "apply", "kw"):
-                if hit.get(k) and not it.get(k):
-                    it[k] = hit[k]
+            return url, hit, True
+        except Exception:
+            return url, None, True
+
+    read = failed = 0
+    with ThreadPoolExecutor(max_workers=DETAIL_WORKERS) as pool:
+        for url, hit, tried in pool.map(work, todo):
+            if hit:
+                cache[url] = hit
+                read += 1
+            elif tried:
+                failed += 1
+
+    fresh = {}
+    for it in items:
+        hit = cache.get(it["url"])
+        if not hit or it["src"] not in DETAIL_FN:
+            continue
+        fresh[it["url"]] = hit
+        if hit.get("files"):
+            it["files"] = hit["files"]
+        for k in ("orig", "apply", "kw"):
+            if hit.get(k) and not it.get(k):
+                it[k] = hit[k]
     # 이제 목록에 없는 공고는 저장소에서 지운다
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(fresh, f, ensure_ascii=False, separators=(",", ":"))
