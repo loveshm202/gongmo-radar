@@ -256,7 +256,9 @@ function filtered(){
 // 공고문 파일과 원문·신청 링크. 파일명에 '공고'가 들어간 것을 앞에 둔다.
 function docs(d){
   const terms=state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const files=[...(d.files||[])].sort((a,b)=>(/공고/.test(b.n)?1:0)-(/공고/.test(a.n)?1:0));
+  const seen=new Set();
+  const files=(d.files||[]).map(f=>({...f,n:!/ /.test(f.n)&&/\+/.test(f.n)?f.n.replace(/\+/g," "):f.n}))
+    .filter(f=>{const k=f.n+"|"+f.u;if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>(/공고/.test(b.n)?1:0)-(/공고/.test(a.n)?1:0));
   const hit=f=>terms.some(w=>f.n.toLowerCase().includes(w));
   const shown=files.filter((f,i)=>i<3||hit(f));
   const out=shown.map(f=>{const ext=((f.n.match(/\.(\w{2,5})$/)||[])[1]||"파일").toUpperCase();
@@ -264,7 +266,7 @@ function docs(d){
     return `<a class="doc" href="${esc(href)}" target="_blank" rel="noopener" title="${tip}: ${esc(f.n)}"><span class="ext ${ext==="PDF"?"pdf":""}">${esc(ext.replace("HWPX","HWP"))}</span><span class="nm">${mark(f.n.replace(/\.\w{2,5}$/,""),terms)}</span></a>`});
   if(files.length>shown.length)out.push(`<a class="doc more" href="${esc(d.url)}" target="_blank" rel="noopener">첨부 ${files.length-shown.length}개 더</a>`);
   if(d.orig)out.push(`<a class="doc link" href="${esc(d.orig)}" target="_blank" rel="noopener">원문 공고 ↗</a>`);
-  if(d.apply)out.push(`<a class="doc link" href="${esc(d.apply)}" target="_blank" rel="noopener">${d.cat==="해외"?"주최 측 안내 ↗":"신청 사이트 ↗"}</a>`);
+  if(d.apply)out.push(`<a class="doc link" href="${esc(d.apply)}" target="_blank" rel="noopener">${d.cat==="해외"?"주최 측 안내 ↗":"원문·신청 사이트 ↗"}</a>`);
   return out.length?`<div class="docs">${out.join("")}</div>`:"";
 }
 function mark(text,terms){

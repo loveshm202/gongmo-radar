@@ -333,10 +333,22 @@ DETAIL_SECONDS = 9 * 60  # 상세 페이지 읽기에 쓰는 최대 시간. 넘�
 DETAIL_RESTALE = 14  # 이 날수가 지나면 다시 읽는다 (파일이 바뀌는 공고 대비)
 
 
+def uniq_files(files):
+    """같은 파일이 두 번 걸린 것을 지우고, 공백 대신 + 가 들어간 이름을 고친다."""
+    out, seen = [], set()
+    for f in files:
+        n = f["n"].replace("+", " ") if " " not in f["n"] and "+" in f["n"] else f["n"]
+        if (n, f["u"]) in seen:
+            continue
+        seen.add((n, f["u"]))
+        out.append({**f, "n": n})
+    return out
+
+
 def detail_culture(url):
     s = fetch(url, tries=1, timeout=15)
-    files = [{"n": clean(n), "u": "https://www.culture.go.kr" + html.unescape(h)}
-             for h, n in re.findall(r'class="uploaded__file" href="([^"]+)">(.*?)</a>', s, re.S)]
+    files = uniq_files({"n": clean(n), "u": "https://www.culture.go.kr" + html.unescape(h)}
+                       for h, n in re.findall(r'class="uploaded__file" href="([^"]+)">(.*?)</a>', s, re.S))
     # '신청사이트'는 원 기관 공고 페이지일 때도, NCAS 같은 접수 사이트 첫 화면일 때도 있다
     site = re.search(r'<a href="(https?://[^"]+)"[^>]*class="go-new">\s*신청사이트', s)
     return {"files": files, "apply": html.unescape(site.group(1)) if site else None}
